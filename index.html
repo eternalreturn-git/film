@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Filmutforskare 1.10</title>
+<title>Filmutforskare 1.11</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='14' width='56' height='40' rx='6' fill='%23171b22' stroke='%234da3ff' stroke-width='3'/%3E%3Cpath d='M4 26 L60 26' stroke='%234da3ff' stroke-width='2'/%3E%3Cg fill='%234da3ff'%3E%3Cpolygon points='10,14 18,14 12,26 4,26'/%3E%3Cpolygon points='22,14 30,14 24,26 16,26'/%3E%3Cpolygon points='34,14 42,14 36,26 28,26'/%3E%3Cpolygon points='46,14 54,14 48,26 40,26'/%3E%3C/g%3E%3Cpolygon points='26,34 26,48 40,41' fill='%23f5c451'/%3E%3C/svg%3E">
 <style>
   :root{--bg:#0e1116;--card:#171b22;--mut:#8b97a7;--fg:#e7ecf2;--acc:#4da3ff;--gold:#f5c451}
@@ -128,7 +128,7 @@
 <body>
 
 <header>
-  <h1>Filmutforskare 1.10</h1>
+  <h1>Filmutforskare 1.11</h1>
   <div class="sub">Sök på <b>tema</b> (fängelsefilm, rymd, heist), <b>titel</b>, <b>skådespelare</b> eller <b>regissör</b> (Van Damme, Tarantino) — sorterat efter betyg</div>
 </header>
 
@@ -191,6 +191,7 @@
   </label>
   <label><input type="checkbox" id="onlyimdb"> Endast IMDb-betyg</label>
   <label><input type="checkbox" id="westonly"> Endast USA/EU</label>
+  <label title="Vid temasökning (öken, rymdskepp, tåg ...) visas bara titlar där temat syns i titeln eller handlingen, eller har flera etiketter om det. Avstängd: allt som har minst en etikett."><input type="checkbox" id="tydliga"> Bara tydliga tematräffar</label>
 </div>
 
 <div class="yearbox">
@@ -409,22 +410,137 @@ function tag(list,mt){ list.forEach(x=>x._mt=mt); return list; }
 async function firstKeywordId(term){
   try{ const r=(await tmdb("/search/keyword",{query:term})).results||[]; return r.length?r[0].id:null; }catch(e){ return null; }
 }
-// närliggande teman: TMDb märker samma sak med olika ord (robbery/heist), sök på alla
-const TEMA_SYN={robbery:["heist","bank robbery"],heist:["robbery","bank robbery"],
- prison:["prison escape","jail","prisoner"],jail:["prison"],escape:["prison escape"],
- "serial killer":["murder","detective"],murder:["murder investigation","homicide"],
- detective:["investigation","police detective"],police:["police procedural","detective","cop"],
- spy:["espionage","secret agent","cia"],espionage:["spy"],mafia:["organized crime","gangster","mob"],
- gangster:["organized crime","mafia"],drugs:["drug cartel","drug dealer","drug trafficking"],
- cartel:["drug cartel"],zombie:["zombie apocalypse"],apocalypse:["post-apocalyptic future","dystopia"],
- dystopia:["post-apocalyptic future","dystopian"],space:["outer space","spaceship","space travel"],
- "time travel":["time loop"],war:["world war ii","soldier"],con:["con artist","swindle"],
- caribbean:["jamaica","cuba","bahamas","haiti","tropical island"],
- // inte "beach"/"island": de drar in Dunkirk, Shutter Island m.fl.
- tropical:["jungle","rainforest","hawaii","deserted island","caribbean","bahamas","polynesia","castaway"],
- "tropical island":["deserted island","hawaii","caribbean","bahamas","polynesia","castaway"],island:["deserted island"],
- jungle:["rainforest","amazon"],beach:["surfing","seaside"],pirate:["pirate ship","treasure","swashbuckler"],
- survival:["survivalist","wilderness"],revenge:["vengeance"],lawyer:["courtroom","legal drama"]};
+// Teman. typ;svenska ord;sökord som ger temat;fler TMDb-etiketter;ord i titel/handling som räknas.
+// M = miljö/föremål: etiketten sitter även på filmer där det bara skymtar (Casino har "desert"), så
+//     titeln måste styrkas av titel/handling eller minst två etiketter. * = etiketten räcker ensam.
+// B = berättelse: etiketten sätts bara när filmen handlar om det, så den räcker.
+const TEMAN=`
+M;rymd,rymden,rymdskepp,rymdfarkost,astronaut,rymdresa,rymdresor,rymdstation;space,outer space,spaceship,spacecraft,starship,*space travel,*space exploration,*astronaut,*space station,*space mission,*space opera;*space battle,*moon landing;planet,galaxy,galactic,orbit,moon,mars,nasa,interstellar,jedi
+M;öken,öknen,öknar;desert,sahara desert,*desert survival,sahara;sandstorm,sand dune,oasis,australian outback,outback;dunes,wasteland,mojave,arabia,bedouin
+M;hav,havet,ocean,segling,segelbåt,skeppsbrott,sjöman;ocean,sea,sailing,sailor,*shipwreck,*lost at sea,*survival at sea,high seas;fishing boat;ship,boat,yacht,ocean liner,voyage,sail,at sea,crew
+M;haj,hajar,hajattack;shark,shark attack,*killer shark,*great white shark;;great white,megalodon
+M;undervatten,undervattens,dykning,dykare;*underwater,scuba diving,*deep sea,diver,*submersible;;undersea,diving,divers,ocean floor,submarine
+M;ubåt,ubåtar;submarine,*submarine warfare,u-boat;;u-boat,sub
+M;vulkan,vulkaner,vulkanutbrott;volcano,*volcanic eruption,lava;;eruption,erupt
+M;snö,snöstorm,lavin,arktis,antarktis,nordpolen,vinter;snow,blizzard,avalanche,snowstorm,*snowed in,arctic,antarctica,north pole;;snowy,winter,frozen,ice,icy,ski
+M;berg,bergsklättring,bestigning;mountain,mountains,*mountain climbing,*mountaineering,*mount everest,*mountain climber;;everest,climber,climbing,summit,alps,himalaya,avalanche
+M;djungel,djungeln,regnskog,amazonas;jungle,rainforest,*amazon rainforest,amazon river,*jungle adventure;;amazon,tarzan
+M;tropisk,tropiska,tropikerna,söderhavet;tropical,*tropical island;*deserted island,*castaway,jungle,rainforest,hawaii,polynesia,caribbean,bahamas;island,islands,hawaiian,polynesian,south pacific,paradise,amazon
+M;ö,öar,öde ö;island,*deserted island,*desert island,*remote island,*castaway;tropical island;islands,isle,stranded
+M;surfing,surfare;*surfing,*surfer;;surf
+M;strand,stranden;beach,beach town;surfing,surfer;surf,seaside,summer
+M;karibien,karibiska;caribbean;tropical island,jamaica,cuba,bahamas,haiti,puerto rico;jamaican,cuban,haitian,havana,west indies,barbados
+M;skog,skogen;forest,woods,*cabin in the woods,*lost in the woods;;cabin,wilderness,camping
+M;flygplan,flyg,flygkrasch,pilot,flygplanskrasch;airplane,plane,*airplane crash,*plane crash,pilot,*aviation,airline,*airplane hijacking,*fighter pilot;;flight,aircraft,jet,fly,airliner,passengers,airport
+M;tåg,tågrån,järnväg;train,*train robbery,train crash,*runaway train,railway;;railroad,subway,locomotive
+M;dinosaurie,dinosaurier;*dinosaur,tyrannosaurus rex,prehistoric creature;;jurassic,prehistoric
+M;drake,drakar;dragon,*dragonslayer;
+M;häxa,häxor,häxeri;witch,*witchcraft,*witch hunt,*salem witch trials;;coven,curse
+M;trollkarl,trollkarlar,magi;wizard,magic,sorcerer,sorcery;;magical,sorceress,spell,wizardry
+M;spöke,spöken,spökhus,hemsökt;ghost,*haunted house,*haunting,*poltergeist,*ghost story;;haunted,haunt,spirit,supernatural,paranormal
+B;vampyr,vampyrer;vampire,dracula,vampire hunter,nosferatu
+B;varulv,varulvar;werewolf,lycanthrope
+B;zombie,zombier,zombies,levande döda;zombie,zombie apocalypse,living dead
+M;monster,jättemonster,odjur;*giant monster,*kaiju,monster,*creature feature,*sea monster;;creature,beast,godzilla,kong,monstrous
+M;utomjording,utomjordingar,rymdvarelse,rymdvarelser,ufo;alien,*alien invasion,*extraterrestrial,ufo,*first contact,*alien abduction,alien life-form;;aliens,planet,invasion,invaders
+M;robot,robotar,android,artificiell intelligens,ai;*robot,android,cyborg,*killer robot,artificial intelligence (a.i.);;droid,artificial intelligence,machines,ai
+M;rån,rånare,kupp,kupper,kuppfilm,bankrån,inbrott,stöld;*heist,robbery,*bank heist,*art heist,bank robbery,armed robbery;;rob,robber,steal,stolen,thief,thieves,bank,burglar,burglary
+M;fängelse,fängelser,fängelserymning,rymning,fånge;prison,*prison escape,jail,prisoner,*prison life,*wrongful imprisonment,*prison drama;;imprisoned,inmate,convict,incarcerated,death row,sentenced,behind bars,penitentiary,warden,jailed
+M;polis,poliser,polisfilm;police,police officer,*police procedural,cop,*police corruption,police brutality;;cops,officer,detective,sheriff,lapd,nypd,policeman,inspector
+M;detektiv,detektiver,deckare,mordgåta,mordutredning;detective,private detective,police detective,*murder mystery,*murder investigation;whodunit;detectives,investigate,investigating,investigation,investigator,sleuth,sherlock,poirot,inspector,private eye
+B;seriemördare,seriemord;serial killer
+B;spion,spioner,spionage,agent,agentfilm;spy,espionage,secret agent,mi6,kgb
+M;maffia,maffian,maffiaboss;mafia,*mob,*mafia boss,mobster,*sicilian mafia;organized crime;gangster,crime boss,crime family,mobsters,godfather,cosa nostra,gambino
+M;gangster,gangstrar,organiserad brottslighet;gangster,organized crime,mobster;mafia,*mafia boss;gang,mob,crime boss,crime family,underworld,kingpin
+M;droger,knark,narkotika,drogkartell,kartell,knarklangare;drugs,*drug cartel,cartel,drug dealer,*drug trafficking,*drug addiction,*drug smuggling;;drug,heroin,cocaine,meth,addict,addiction,cartels,dealer,narcotics
+M;advokat,advokater,domstol,rättegång,jurist;lawyer,*courtroom,*courtroom drama,*legal drama,trial,*legal thriller;;attorney,court,jury,judge,law firm,defense,prosecutor,lawsuit
+B;krig,kriget,krigsfilm;war,world war ii,world war i,vietnam war,iraq war,civil war,anti war
+B;andra världskriget,nazister,nazist,förintelsen,koncentrationsläger;world war ii,nazi,holocaust (shoah),d-day,resistance fighter,concentration camp
+B;tidsresa,tidsresor,tidsmaskin,tidsloop;time travel,time loop,time machine,time paradox
+B;dystopi,dystopisk;dystopia,totalitarian regime
+B;apokalyps,undergång,jordens undergång,postapokalyptisk;apocalypse,post-apocalyptic future,post-apocalyptic,end of the world,zombie apocalypse,nuclear holocaust
+M;överlevnad,överleva;*survival,stranded,wilderness,*survivalist,*survival at sea;;survive,surviving,survivors
+M;pirat,pirater,sjörövare;*pirate,*pirate ship,pirate captain;swashbuckler,treasure map;captain jack,buccaneer
+M;medeltid,medeltiden,medeltida,riddare,korståg,slott;*medieval,middle ages,knight,crusades,*king arthur;castle,*sword and sorcery;kingdom,king,knights,sword,crusade,camelot
+M;viking,vikingar;*viking,*vikings;norse mythology;norse,norsemen
+M;samuraj,samurajer;*samurai,ronin,*feudal japan,shogun;;
+M;ninja;*ninja,shinobi
+M;romarriket,antikens rom,gladiator,gladiatorer;*ancient rome,*gladiator,*roman empire;;roman,caesar,emperor
+M;egypten,forntida egypten,mumie,farao;*ancient egypt,*mummy,pharaoh,*egyptian mythology;;egypt,egyptian,pharaohs
+M;grekisk mytologi,antikens grekland;*greek mythology,*ancient greece,*trojan war;;greek,zeus,hercules,sparta
+M;västern,vilda västern,cowboy,cowboys,western;*western,cowboy,*gunslinger,*wild west,outlaw,*spaghetti western;gunfight;old west,frontier,sheriff,ranch,rancher,bounty hunter,marshal
+M;kampsport,karate,kung fu;martial arts,*kung fu,*karate,*mixed martial arts;;fighter,tournament,martial artist,ninja,shaolin
+M;boxning,boxare;*boxing,*boxer,boxing match
+M;biltävling,racing,racerbil,racerförare,motorsport;*car race,street race,*racing,*race car driver,*motorsport;;race,races,racer,formula 1,nascar,le mans,grand prix
+M;kannibal,kannibaler,kannibalism;cannibal,*cannibalism;;flesh,human meat,hannibal
+M;pandemi,epidemi,virus,smitta,pest,pesten;*pandemic,virus,*epidemic,plague,*outbreak,*contagion;;infected,infection,disease
+M;exorcism,besatt,besatthet,demon,demoner;*exorcism,*demonic possession,demon,possession,*exorcist;;demonic,possessed,evil spirit,devil
+M;sekt,sekter,satanism;*cult,*satanic cult,*satanism,human sacrifice;;sect,commune,ritual
+M;sjukhus,läkare,sjuksköterska,kirurg;hospital,doctor,nurse,*surgeon,*medical drama;;surgery,patient,doctors,physician,medical
+B;mentalsjukhus,psykiatrisk vård;psychiatric hospital,mental institution,insane asylum,asylum
+M;skola,skolan,gymnasium,lärare,internatskola;school,high school,*boarding school,*teacher,*school life;;student,students,classmates,teachers,classroom
+M;universitet,student;college,university,*fraternity,college student;;campus,professor,student,students,freshman
+B;hämnd,hämnas;revenge,vengeance,rape and revenge,vigilante
+B;kidnappning,kidnappad,gisslan,bortförd;kidnapping,abduction,hostage,ransom,hostage situation
+M;terrorism,terrorist,terrorister,bomb;*terrorism,bomb,*terrorist attack,hijacking;;terrorist,terrorists,bombing,bomber
+B;konspiration,konspirationer;conspiracy,conspiracy theory,government conspiracy
+M;hacker,hackare,dataintrång;*hacker,*hacking,*computer hacker,*cybercrime;;hack,cyber,hackers
+B;bedragare,bedrägeri,lurendrejare;con artist,con man,con,scam,swindle,grifter
+M;jul,julen,julfilm,tomten;christmas,*santa claus,christmas eve,holiday season;;santa,holidays,xmas
+M;bröllop,brud;wedding,bride,bridesmaid;;marry,marriage,groom,fiancé,fiancée
+M;hund,hundar,valp;dog,puppy;human animal relationship;canine,german shepherd
+M;häst,hästar,ridning;horse,*horse racing,*horseback riding;;stallion,mustang,racehorse,pony
+M;björn,björnar;bear,*bear attack,*grizzly bear;;grizzly,bears
+M;orm,ormar;snake,*giant snake,*anaconda;;serpent,python
+M;spindel,spindlar;spider,*giant spider,arachnid;;spiders,arachnophobia
+M;krokodil,krokodiler,alligator;*crocodile,*alligator,*crocodile attack
+M;varg,vargar;wolf,*wolves,*wolf pack
+M;tornado,orkan,naturkatastrof,jordbävning,tsunami,översvämning,katastrof,katastroffilm;*natural disaster,*tornado,*tsunami,*earthquake,*hurricane,flood,*disaster movie,storm chaser;;storm,disaster,catastrophe,twister
+M;gruva,gruvor,gruvarbetare;mine,*miner,*coal mine,*mining,gold mine,*coal miner;;miners,mines
+M;grotta,grottor;cave,*caving,*spelunking,*trapped underground;;caves,cavern
+B;kärnvapen,atombomb,kärnkraft,kärnvapenkrig;nuclear weapons,nuclear war,atomic bomb,nuclear explosion,nuclear holocaust
+M;schack;chess,*chess champion,*chess tournament
+M;cirkus,clown,clowner;*circus,*clown,carnival,*killer clown;;ringmaster,clowns
+M;musik,musiker,band,rockband,sångare;*musician,*rock band,*music band,singer,*rock star,concert;;band,music,song,rock,album
+M;klaustrofobi,instängd,instängda,kammarspel,fångad,begränsad plats,en plats;*claustrophobia,trapped,*single location,*buried alive,*trapped in an elevator;*siege;locked,confined
+B;minnesförlust,amnesi;amnesia,memory loss
+M;superhjälte,superhjältar;*superhero,*superhero team,supervillain,based on comic;;superheroes,superpowers,villain
+M;skatt,skattjakt,arkeolog;*treasure hunt,treasure,*lost city,archaeologist,*archaeology;;artifact,relic,tomb,gold
+B;lönnmördare,yrkesmördare,torped;hitman,assassin,contract killer,assassination
+M;prickskytt,krypskytt;*sniper,*sharpshooter
+M;spel,poker,kasino,gambling;*gambling,casino,*poker;;gambler,gamble,las vegas
+M;fotboll;football (soccer),*soccer,*football player;;football,footballer
+M;amerikansk fotboll;*american football,*college football;;football,nfl,quarterback
+M;basket;*basketball,*basketball player,*basketball team
+B;roadmovie,bilresa;road trip,road movie
+M;politik,politiker,president,val;politics,president,*election,*politician,*political thriller;;presidential,senator,governor,congressman,minister,white house,campaign,political
+M;journalist,journalister,journalistik,reporter,tidning;*journalist,*journalism,reporter,newspaper,*investigative journalism;;journalists,newspaper,news,magazine
+M;afrika,safari;*africa,*safari,south africa,kenya,tanzania;;african,nigeria,uganda,congo,rwanda,sudan
+M;matlagning,kock,restaurang,mat;*cooking,*chef,restaurant,kitchen;;cook,culinary,food
+M;kloning,klon,mutant,genetik;*cloning,*clone,*genetic engineering,mutant,genetic mutation;;cloned,dna,genetically,mutants
+M;docka,dockor;doll,*killer doll,*evil doll;;dolls,puppet
+`.trim().split("\n").map(r=>{ const [typ,sv,ord,mer,text]=r.split(";").map(x=>x.trim()), d=x=>(x||"").split(",").filter(Boolean);
+  const alla=d(ord).concat(d(mer));
+  return {typ,sv:d(sv),ord:d(ord).map(x=>x.replace("*","")),kw:alla.map(x=>x.replace("*","")),stark:alla.filter(x=>x[0]==="*").map(x=>x.slice(1)),text:d(text)}; });
+// sammansättningar som betyder något annat än ordet i dem
+const KW_FEL=new Set(["loan shark","pool shark","card shark","food desert","desert eagle","snow white","ghost writer","ghostwriter","illegal alien","boxing day","witch doctor","land mine","frank ocean","ocean's eleven","media circus","paper airplane","toy airplane","model airplane","model train","training","twin peaks","train of thought","hot dog","world war iii","star wars"]);
+// genreord i sökningen → TMDb:s genre (film, serie); kan kombineras med tema ("zombie komedi", "rymd skräck")
+const GENRE_ORD={}; [["skräck,horror,rysare",27,0],["komedi,komedier,comedy,comedies",35,35],["action",28,10759],["äventyr,adventure",12,10759],
+ ["thriller,thrillers",53,0],["romantik,romantisk,romantiska,romance,romantic",10749,0],["sci-fi,scifi,science-fiction",878,10765],["fantasy",14,10765],
+ ["drama,dramer",18,18],["krim,crime,kriminalare",80,80],["mysterium,mystery",9648,9648],["historisk,historiska,historia,history",36,0],
+ ["familj,family",10751,10751],["tecknat,animation,animerat",16,16],["dokumentär,dokumentärer,documentary",99,99]]
+ .forEach(([o,f,t])=>o.split(",").forEach(x=>GENRE_ORD[x]={movie:f,tv:t}));
+function ordRx(ws){ return new RegExp("(?<![\\p{L}\\p{N}-])(?:"+ws.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?:s|es)?(?![\\p{L}\\p{N}-]|['’]s)","iu"); }
+function temaFor(t){ return TEMAN.find(x=>x.ord[0]===t)||TEMAN.find(x=>x.ord.includes(t)); }
+function temaSok(t){   // sökordet som det står, utan plural-s, eller på svenska
+  return temaFor(t)||temaFor(t.replace(/s$/,""))||temaFor(t.replace(/es$/,""))||TEMAN.find(x=>x.sv.includes(t));
+}
+function sokNorm(q){   // "rymdfilmer" → "rymd", "desert movies" → "desert"
+  const t=q.trim().toLowerCase().replace(/\s+/g," ");
+  const k=t.replace(/\s*(?:filmer|filmerna|film|movies?|serier|serie|tv-serier|series|shows?)$/,"").trim();
+  if(k.length<1) return t;
+  return temaSok(k)||!temaSok(t) ? k : t;
+}
 function editAvstand(a,b){
   let d=Array.from({length:b.length+1},(_,i)=>i);
   for(let i=1;i<=a.length;i++){ const n=[i];
@@ -432,31 +548,47 @@ function editAvstand(a,b){
   return d[b.length];
 }
 const sokKw=async q=>{ try{ return (await tmdb("/search/keyword",{query:q})).results||[]; }catch(e){ return []; } };
-// → {ids, ord}: nyckelords-id + ordet som faktiskt användes (översatt/rättstavat)
+async function wikiEn(t){   // engelska namnet på ett svenskt ord, för ord som inte finns i TEMAN
+  try{
+    const r=await fetch("https://sv.wikipedia.org/w/api.php?action=query&redirects=1&prop=langlinks&lllang=en&format=json&origin=*&titles="+encodeURIComponent(t));
+    const p=Object.values((await r.json()).query.pages)[0];
+    return (p.langlinks?.[0]?.["*"]||"").replace(/\s*\(.*\)$/,"").toLowerCase()||null;
+  }catch(e){ return null; }
+}
+// → {ids, ord, tema}: nyckelords-id, ordet som faktiskt användes (översatt/rättstavat) och relevansregeln
 async function keywordIds(term){
-  const cands=[]; const t=term.trim().toLowerCase();
-  if(SV2EN[t]) cands.push(SV2EN[t]);
-  cands.push(t);
-  for(const w of t.split(/\s+/)) if(SV2EN[w]) cands.push(SV2EN[w]);
-  const seen=new Set(), ids=[]; let ord=t;
-  const namn=k=>(k.name||"").toLowerCase();
-  const ta=(r,c)=>{   // alla varianter av ordet (bank robbery, train robbery ...); annars de 3 närmaste
-    const med=r.filter(k=>namn(k).includes(c));
-    for(const k of (med.length?med:r.slice(0,3)).slice(0,20)) if(!seen.has(k.id)&&ids.length<60){ seen.add(k.id); ids.push(k.id); }
+  const t=sokNorm(term), namn=k=>(k.name||"").toLowerCase().trim();
+  const bygg=async(ord,grupp)=>{
+    const ws=[...new Set([ord,...(grupp?grupp.kw:[])])], rx=ordRx([ord]);
+    const svar=await Promise.all(ws.map(sokKw)), ids=new Set(), stark=new Set();
+    svar.forEach((r,i)=>r.forEach(k=>{ const n=namn(k);
+      // hela ord, inte delsträngar ("con" ska inte ge "ex-con", "cia" inte "cia-nazis")
+      if(n===ws[i]||(i===0&&rx.test(n)&&!KW_FEL.has(n))){ ids.add(k.id); if(grupp&&grupp.stark.includes(n)) stark.add(k.id); } }));
+    return ids.size?{ids:[...ids],ord,tema:{typ:grupp?grupp.typ:"M",ids,stark,kand:!!grupp,rx:ordRx([...ws,...(grupp?grupp.text:[])])}}:null;
   };
-  for(let c of cands){
-    let r=await sokKw(c);
-    if(r.length && !r.some(k=>namn(k).includes(c))){   // felstavat ("carebeean") → sök om på rätta ordet
-      const n=namn(r[0]);
-      if(editAvstand(c,n)<=Math.max(1,Math.floor(c.length/3))){ c=n; r=await sokKw(c); }
-    }
-    ta(r,c); if(ids.length){ ord=c; break; }
-  }
-  if(ids.length){   // närliggande teman
-    const syn=TEMA_SYN[ord]||[], svar=await Promise.all(syn.map(sokKw));
-    svar.forEach((r,i)=>{ const ex=r.filter(k=>namn(k)===syn[i]); ta(ex.length?ex:r.slice(0,2),syn[i]); });
-  }
-  return {ids,ord};
+  const g=temaSok(t);
+  if(g){ const o=g.ord.includes(t)?t:g.ord.includes(t.replace(/s$/,""))?t.replace(/s$/,""):g.ord[0], b=await bygg(o,g); if(b) return b; }
+  const prova=async c=>{ const b=temaSok(c)?await bygg(temaSok(c).ord[0],temaSok(c)):await bygg(c,null); return b||(/s$/.test(c)?bygg(c.slice(0,-1),null):null); };
+  if(SV2EN[t]){ const b=await prova(SV2EN[t]); if(b) return b; }
+  const wiki=async()=>{ const e=await wikiEn(t); return e&&e!==t?prova(e):null; };
+  if(/[åäö]/.test(t)){ const b=await wiki(); if(b) return b; }
+  let b=await prova(t); if(b) return b;
+  if(!/[åäö]/.test(t)){ b=await wiki(); if(b) return b; }
+  const r=await sokKw(t), n=r.length?namn(r[0]):"";   // felstavat ("carebeean") → sök om på rätta ordet
+  if(n&&editAvstand(t,n)<=Math.max(1,Math.floor(t.length/3))){ b=await prova(n); if(b) return b; }
+  return {ids:[],ord:t};
+}
+const KWC=new Map();   // titelns etiketter (gratis hos TMDb)
+async function tydlig(m,media,tema,ord,krav=2){   // handlar titeln verkligen om temat?
+  const titel=m.title||m.name||"";
+  // ordet i titeln räcker inte för ett känt tema ("How to Train Your Dragon" är ingen tågfilm) om inget annat stödjer det
+  const iTitel=tema.rx.test(titel);
+  if(iTitel&&(!tema.kand||titel.toLowerCase().replace(/^the /,"")===ord)) return true;
+  if(tema.rx.test(m.overview||"")) return true;
+  const key=media+":"+m.id;
+  if(!KWC.has(key)) KWC.set(key,tmdb(`/${media}/${m.id}/keywords`).then(d=>(d.keywords||d.results||[]).map(k=>k.id)).catch(()=>{ KWC.delete(key); return []; }));
+  const ks=await KWC.get(key);
+  return ks.some(i=>tema.stark.has(i))||ks.filter(i=>tema.ids.has(i)).length>=(iTitel?1:krav);
 }
 async function personMatch(term){
   const t=term.trim().toLowerCase();
@@ -472,20 +604,36 @@ async function personMatch(term){
   return null;
 }
 async function resolveQuery(term){
+  if(temaSok(sokNorm(term))){ const f=await keywordIds(term); if(f.ids.length) return {kind:"keywords_or",...f}; }
+  const sam=sokNorm(term).match(/^(\S{3,})(skräck|komedi|thriller|drama|action|äventyr|romantik)$/);   // "rymdskräck" → "rymd skräck"
+  if(sam&&temaSok(sam[1])) term=sam[1]+" "+sam[2];
+  const delar=sokNorm(term).split(" ").filter(w=>!STOPWORDS.has(w)&&w.length>1), genrer=delar.filter(w=>GENRE_ORD[w]), teman=delar.filter(w=>!GENRE_ORD[w]);
+  if(delar.length&&(genrer.length||teman.length>1)&&teman.every(temaSok)){   // "zombie komedi", "skräck", "desert war"
+    const t=await Promise.all(teman.map(keywordIds));
+    if(t.every(x=>x.ids.length)){
+      if(t.length>1){   // gå igenom det smalaste temat och kräv de andra (war+horse: hästfilmerna, inte alla krigsfilmer)
+        await Promise.all(t.map(async x=>{ x.antal=(await tmdb("/discover/movie",{with_keywords:x.ids.join("|"),"vote_count.gte":20}).catch(()=>({}))).total_results??1e9; }));
+        t.sort((a,b)=>a.antal-b.antal);
+      }
+      const reserv=t.length?null:await keywordIds(genrer[0]);   // serier saknar vissa genrer (skräck) → etiketten i stället
+      return {kind:"keywords_or",ids:t.length?t[0].ids:[],ord:t.length?t[0].ord:genrer[0],tema:t.length?t[0].tema:null,
+              extra:t.slice(1),genrer:genrer.map(w=>GENRE_ORD[w]),reserv:reserv?reserv.ids:[],kombo:true};
+    }
+  }
   const pid=await personMatch(term);
   if(pid) return {kind:"person",person:pid};
   const words=term.toLowerCase().split(/\s+/).filter(w=>!STOPWORDS.has(w)&&w.length>1);
   if(words.length>=2){
     const fras=term.trim().toLowerCase();   // finns hela frasen som tema ("tropical island") → använd den
-    if(SV2EN[fras]||TEMA_SYN[fras]||(await sokKw(fras)).some(k=>(k.name||"").toLowerCase()===fras)){
-      const f=await keywordIds(term); if(f.ids.length) return {kind:"keywords_or",ids:f.ids,ord:f.ord};
+    if(SV2EN[fras]||(await sokKw(fras)).some(k=>(k.name||"").toLowerCase()===fras)){
+      const f=await keywordIds(term); if(f.ids.length) return {kind:"keywords_or",...f};
     }
     const andIds=[];
-    for(const w of words){ const kid=await firstKeywordId(SV2EN[w]||w); if(kid) andIds.push(kid); }
+    for(const w of words){ const g=temaSok(w), kid=await firstKeywordId(g?(g.ord.includes(w)?w:g.ord[0]):SV2EN[w]||w); if(kid) andIds.push(kid); }
     if(andIds.length>=2) return {kind:"keywords_and",ids:andIds};
   }
-  const {ids,ord}=await keywordIds(term);
-  if(ids.length) return {kind:"keywords_or",ids,ord};
+  const f=await keywordIds(term);
+  if(f.ids.length) return {kind:"keywords_or",...f};
   return {kind:"title"};
 }
 
@@ -521,17 +669,24 @@ async function enrichResults(raw,sort){
    vara tusentals titlar medan betyg bara slås upp för de sidor som visas. */
 const streamCache={};
 function sortVal(m){ return SORT.value==="date" ? (m.release_date||m.first_air_date||"") : (m.vote_average||0); }
-function mkStream(side, fetchDisc, keep){
+function mkStream(side, fetchDisc, keep, prov){   // prov: långsam kontroll per titel (hämtar etiketter)
   const fall=(a,b)=>{ const x=sortVal(a),y=sortVal(b); return x<y?1:x>y?-1:0; };
   side=side.filter(keep).sort(fall);
-  const st={out:[],seen:new Set(),pg:0,tot:1,antal:0,sett:0,behallna:0,kedja:Promise.resolve()};
+  const st={out:[],seen:new Set(),pg:0,tot:1,antal:0,sett:0,behallna:0,bort:0,kedja:Promise.resolve()};
   const in_=l=>l.forEach(m=>{ if(!st.seen.has(m.id)){ st.seen.add(m.id); st.out.push(m); } });
   const slut=()=>st.pg>=st.tot;
+  const forut={}, hamta=p=>forut[p]||(forut[p]=fetchDisc(p));
+  let sidoProv=!!prov;   // titelträffarna måste klara samma kontroll som resten
   async function fyll(n){
+    if(sidoProv){ const ok=await Promise.all(side.map(prov)); side=side.filter((_,i)=>ok[i]); sidoProv=false; }
     while(st.out.length<n && !slut()){
-      const d=await fetchDisc(st.pg+1);
+      const p=hamta(st.pg+1);
+      if(prov&&st.pg) for(let i=2;i<=4;i++) if(st.pg+i<=st.tot) hamta(st.pg+i).catch(()=>{});   // många sorteras bort → hämta flera sidor samtidigt
+      const d=await p; delete forut[st.pg+1];
       st.pg++; st.tot=Math.min(d.total_pages||1,500); st.antal=d.total_results||0;
-      const r=d.results||[], med=r.filter(keep); st.sett+=r.length; st.behallna+=med.length;
+      const r=d.results||[]; let med=r.filter(keep);
+      if(prov){ const ok=await Promise.all(med.map(prov)); med=med.filter((_,i)=>ok[i]); st.bort+=ok.filter(x=>!x).length; }
+      st.sett+=r.length; st.behallna+=med.length;
       const grans=r.length?sortVal(r[r.length-1]):null;
       const k=(slut()||grans===null)?side.length:side.filter(m=>sortVal(m)>=grans).length;
       in_(med.concat(side.splice(0,k)).sort(fall));
@@ -569,7 +724,7 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
     {"vote_count.gte":40,"first_air_date.gte":ymin+"-01-01","first_air_date.lte":ymax+"-12-31",
      sort_by:discSort(true),language:"en-US",page,without_genres:without},vaFloor,woc,ex||{}));
 
-  let raw=[], total_pages=1, mode, antal=null;
+  let raw=[], total_pages=1, mode, antal=null, bort=0;
   const titelSok=async()=>{
     mode="titel";
     const st=await getStream(JSON.stringify(["titel",query,ymin,ymax,media,WEST.checked,SORT.value]),async()=>{
@@ -602,25 +757,32 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
     }
   }else if(plan.kind==="keywords_and"||plan.kind==="keywords_or"){
     mode="tema"; const op=plan.kind==="keywords_and"?",":"|";
-    const ids=plan.ids.filter(id=>!brokenKw.has(id));   // hoppa kända trasiga nyckelord direkt
+    const gen=(plan.genrer||[]).map(g=>g[media]).filter(Boolean).join(",");
+    const ids=(plan.ids.length||gen?plan.ids:plan.reserv||[]).filter(id=>!brokenKw.has(id));   // hoppa kända trasiga nyckelord direkt
     const golv=isTv?10:20;
-    const disc1=async(kw,pg)=>{ const x={with_keywords:kw,"vote_count.gte":golv,page:pg}; try{ return isTv?await discTv(x):await discMovie(x); }catch(e){ return null; } };
+    const disc1=async(kw,pg)=>{ const x={with_keywords:kw,with_genres:gen,"vote_count.gte":kw?golv:golv*5,page:pg}; try{ return isTv?await discTv(x):await discMovie(x); }catch(e){ return null; } };
     const hamta=async pg=>{
-      const d=ids.length?await disc1(ids.join(op),pg):null; if(d||!ids.length) return d||{results:[]};
+      const d=ids.length||gen?await disc1(ids.join(op),pg):null; if(d||!ids.length) return d||{results:[]};
       // TMDb 500 → prova ett i taget, markera trasiga så de hoppas nästa gång
       const parts=(await Promise.all(ids.map(async id=>{ const r=await disc1(""+id,pg); if(!r) brokenKw.add(id); return r; }))).filter(Boolean);
       return {results:parts.flatMap(x=>x.results||[]), total_pages:Math.max(1,...parts.map(x=>x.total_pages||1)),
               total_results:parts.reduce((n,x)=>n+(x.total_results||0),0)};
     };
-    const sig=JSON.stringify(["t",query,ymin,ymax,media,minR,WEST.checked,SORT.value,[...(genres||[])].sort()]);
+    const sig=JSON.stringify(["t",query,ymin,ymax,media,minR,WEST.checked,TYDLIG.checked,SORT.value,[...(genres||[])].sort()]);
+    const exakt=m=>(m.title||m.name||"").toLowerCase()===query.trim().toLowerCase();
     const st=await getStream(sig,async()=>{
       // titlar som INNEHÅLLER ordet: nyckelorden är glest satta, så många filmer saknar dem
       const t=(await Promise.all([1,2,3].map(pg=>tmdb(isTv?"/search/tv":"/search/movie",
-        {query:plan.ord||query,include_adult:"false",language:"en-US",page:pg}).catch(()=>({}))))).flatMap(d=>d.results||[])
-        .filter(m=>(m.vote_count||0)>=golv&&(m.vote_average||0)>=minR-1);
-      return mkStream(tag(t,media),hamta,m=>inomAr(m,ymin,ymax)&&genreKeep(m,blacklist)&&(!WEST.checked||WEST_LANGS.has(m.original_language)));
+        {query:plan.kombo?query:plan.ord||query,include_adult:"false",language:"en-US",page:pg}).catch(()=>({}))))).flatMap(d=>d.results||[])
+        .filter(m=>(m.vote_count||0)>=golv&&(m.vote_average||0)>=minR-1)
+        .filter(m=>plan.kombo?exakt(m):!plan.tema||ordRx([plan.ord]).test(m.title||m.name||""));   // "con" ska inte ge "The Conjuring"
+      const krav=[];
+      if(plan.tema&&plan.tema.typ==="M"&&TYDLIG.checked) krav.push(m=>tydlig(m,media,plan.tema,plan.ord));
+      for(const e of plan.extra||[]) krav.push(m=>tydlig(m,media,e.tema,e.ord,e.tema.typ==="M"&&TYDLIG.checked?2:1));
+      const prov=krav.length?async m=>exakt(m)||(await Promise.all(krav.map(k=>k(m)))).every(Boolean):null;
+      return mkStream(tag(t,media),hamta,m=>inomAr(m,ymin,ymax)&&genreKeep(m,blacklist)&&(!WEST.checked||WEST_LANGS.has(m.original_language)),prov);
     });
-    const d=await st.sida(page); raw=tag(d.raw,media); total_pages=d.total_pages; antal=d.antal;
+    const d=await st.sida(page); raw=tag(d.raw,media); total_pages=d.total_pages; antal=d.antal; bort=TYDLIG.checked?st.bort:0;
     // om dd null (alla nyckelord trasiga) → tom raw → titel-fallback nedan
   }else{
     await titelSok();
@@ -641,7 +803,7 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
   raw.sort((a,b)=>((b.vote_average||0)-(a.vote_average||0)));
   raw=raw.slice(0,30);   // berika färre (en sida visas ändå) → snabbare
   const results=await enrichResults(raw,true);
-  return {mode,page,total_pages:Math.min(total_pages,500),results,antal,grans};
+  return {mode,page,total_pages:Math.min(total_pages,500),results,antal,grans,bort};
 }
 
 /* ====================== Betyg (kom ihåg sedda) ====================== */
@@ -662,6 +824,7 @@ function poolAdd(pool, datas){
   datas.forEach(d=>{
     ((d&&d.results)||[]).forEach(m=>{ const k=m.media+":"+m.id; if(!seen.has(k)){ seen.add(k); pool.items.push(m); } });
     if(d&&d.grans!=null) pool.grans=d.grans;
+    if(d&&d.bort) pool.bort=Math.max(pool.bort||0,d.bort);
   });
 }
 function poolMer(pool){ return pool.loaded<Math.min(pool.apiTotal,POOL_MAX_PAGES); }
@@ -725,7 +888,7 @@ async function pagedPool(pool, page){
   const n=pool.sidor.length, mer=poolMer(pool);
   const tp=Math.max(1, n+Math.ceil(kvar/20), mer?Math.max(n+1,Math.ceil((pool.antal||0)/20)):0);
   byggSida(pool,page+1).catch(()=>{});   // förladda nästa sida i bakgrunden
-  return {mode:pool.mode, page, total_pages:tp, results:pool.sidor[page-1]||[], antal:mer?pool.antal:null};
+  return {mode:pool.mode, page, total_pages:tp, results:pool.sidor[page-1]||[], antal:mer?pool.antal:null, bort:pool.bort};
 }
 async function recommendPool(titles,ymin,ymax,media,genres){
   const isTv=media==="tv", {blacklist,without}=genreSetup(genres), minR=+MINR.value||0;
@@ -934,6 +1097,9 @@ ONLYIMDB.checked=LS.get("film_onlyimdb","0")==="1";
 ONLYIMDB.addEventListener("change",()=>{ LS.set("film_onlyimdb",ONLYIMDB.checked?"1":"0"); SORT.value==="rating"?rerun():draw(); });
 
 // Endast USA/EU – filtrerar bort asiatiskt/Bollywood m.m.
+const TYDLIG=$("#tydliga");
+TYDLIG.checked=LS.get("film_tydlig","1")==="1";
+TYDLIG.addEventListener("change",()=>{ LS.set("film_tydlig",TYDLIG.checked?"1":"0"); rerun(); });
 const WEST=$("#westonly");
 WEST.checked=LS.get("film_west","0")==="1";
 WEST.addEventListener("change",()=>{ LS.set("film_west",WEST.checked?"1":"0"); rerun(); });   // rerun: ändrar API-frågan
@@ -1101,7 +1267,7 @@ async function go(page){
   try{
     const fp=p=>searchMovies(q,p,+YMIN.value,+YMAX.value,mediaMode,selectedCats());
     if(SORT.value==="rating"){   // global sortering över sidor
-      const sig=JSON.stringify(["s",q,+YMIN.value,+YMAX.value,mediaMode,+MINR.value,ONLYIMDB.checked,WEST.checked,[...selectedCats()].sort()]);
+      const sig=JSON.stringify(["s",q,+YMIN.value,+YMAX.value,mediaMode,+MINR.value,ONLYIMDB.checked,WEST.checked,TYDLIG.checked,[...selectedCats()].sort()]);
       const pool=await buildPool(sig,fp); render(await pagedPool(pool,page));
     }else{
       let d=await fp(page); d=await seekNonEmpty(fp,d); render(d);
@@ -1214,6 +1380,7 @@ function draw(){
   if(ONLYIMDB.checked) emptyMsg="Inga med IMDb-betyg här – prova att stänga av \"Endast IMDb-betyg\" eller vidga perioden.";
   else if(minR>0) emptyMsg=`Inga med betyg ≥ ${minR.toFixed(1)} här – sänk betyget eller vidga perioden.`;
   $("#status").textContent=(rows.length ? head+urval : emptyMsg)
+    + (d.bort ? ` · ${d.bort} titlar med svag koppling till temat dolda (stäng av "Bara tydliga tematräffar" för att se dem)` : "")
     + (omdbSlut() ? " · OMDb-kvoten (1000/dygn) är slut — visar TMDb-betyg (röda) tills den återställs" : "");
   $("#grid").innerHTML=rows.map(m=>{
     const isImdb=m.imdb_rating!=null;
