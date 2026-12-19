@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Filmutforskare 1.08</title>
+<title>Filmutforskare 1.09</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='14' width='56' height='40' rx='6' fill='%23171b22' stroke='%234da3ff' stroke-width='3'/%3E%3Cpath d='M4 26 L60 26' stroke='%234da3ff' stroke-width='2'/%3E%3Cg fill='%234da3ff'%3E%3Cpolygon points='10,14 18,14 12,26 4,26'/%3E%3Cpolygon points='22,14 30,14 24,26 16,26'/%3E%3Cpolygon points='34,14 42,14 36,26 28,26'/%3E%3Cpolygon points='46,14 54,14 48,26 40,26'/%3E%3C/g%3E%3Cpolygon points='26,34 26,48 40,41' fill='%23f5c451'/%3E%3C/svg%3E">
 <style>
   :root{--bg:#0e1116;--card:#171b22;--mut:#8b97a7;--fg:#e7ecf2;--acc:#4da3ff;--gold:#f5c451}
@@ -126,7 +126,7 @@
 <body>
 
 <header>
-  <h1>Filmutforskare 1.08</h1>
+  <h1>Filmutforskare 1.09</h1>
   <div class="sub">Sök på <b>tema</b> (fängelsefilm, rymd, heist), <b>titel</b>, <b>skådespelare</b> eller <b>regissör</b> (Van Damme, Tarantino) — sorterat efter betyg</div>
 </header>
 
@@ -343,6 +343,7 @@ async function omdbImdb(imdb_id){
 /* ====================== Ordlistor (svensk→engelsk, alias) ====================== */
 const SV2EN={
  "fängelse":"prison","fängelsefilm":"prison","fängelsefilmer":"prison",
+ "karibien":"caribbean","tropisk":"tropical","tropikerna":"tropical","ö":"island","djungel":"jungle","strand":"beach","pirat":"pirate",
  "rymd":"space","rymdfilm":"space","rymdresa":"space travel","rymdresor":"space travel","rymdskepp":"spacecraft",
  "krig":"war","krigsfilm":"war","skräck":"horror","skräckfilm":"horror","zombie":"zombie",
  "robot":"robot","vampyr":"vampire","varulv":"werewolf","rån":"heist","kupp":"heist",
@@ -416,31 +417,43 @@ const TEMA_SYN={robbery:["heist","bank robbery"],heist:["robbery","bank robbery"
  cartel:["drug cartel"],zombie:["zombie apocalypse"],apocalypse:["post-apocalyptic future","dystopia"],
  dystopia:["post-apocalyptic future","dystopian"],space:["outer space","spaceship","space travel"],
  "time travel":["time loop"],war:["world war ii","soldier"],con:["con artist","swindle"],
+ caribbean:["pirate","jamaica","cuba","bahamas","haiti","tropical island","deserted island","treasure"],
+ tropical:["island","jungle","beach","rainforest","hawaii","deserted island"],
+ "tropical island":["deserted island","island","beach","hawaii"],island:["deserted island"],
+ jungle:["rainforest","amazon"],beach:["surfing","seaside"],pirate:["pirate ship","treasure","swashbuckler"],
  survival:["survivalist","wilderness"],revenge:["vengeance"],lawyer:["courtroom","legal drama"]};
+function editAvstand(a,b){
+  let d=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){ const n=[i];
+    for(let j=1;j<=b.length;j++) n[j]=Math.min(d[j]+1,n[j-1]+1,d[j-1]+(a[i-1]===b[j-1]?0:1)); d=n; }
+  return d[b.length];
+}
+const sokKw=async q=>{ try{ return (await tmdb("/search/keyword",{query:q})).results||[]; }catch(e){ return []; } };
+// → {ids, ord}: nyckelords-id + ordet som faktiskt användes (översatt/rättstavat)
 async function keywordIds(term){
   const cands=[]; const t=term.trim().toLowerCase();
   if(SV2EN[t]) cands.push(SV2EN[t]);
-  cands.push(term);
-  for(const w of term.split(/\s+/)) if(SV2EN[w.toLowerCase()]) cands.push(SV2EN[w.toLowerCase()]);
-  const seen=new Set(), ids=[];
-  for(const c of cands){
-    let r=[]; try{ r=(await tmdb("/search/keyword",{query:c})).results||[]; }catch(e){}
-    // alla varianter av ordet (bank robbery, train robbery ...) + de 3 främsta, max 20
-    const cl=c.toLowerCase();
-    const take=r.filter((k,i)=>i<3||(k.name||"").toLowerCase().includes(cl)).slice(0,20);
-    for(const k of take) if(!seen.has(k.id)){ seen.add(k.id); ids.push(k.id); }
-    if(ids.length) break;
-  }
-  if(ids.length){   // lägg till närliggande teman (max 40 nyckelord totalt)
-    const base=(SV2EN[t]||t).toLowerCase();
-    for(const syn of (TEMA_SYN[base]||[])){
-      let r=[]; try{ r=(await tmdb("/search/keyword",{query:syn})).results||[]; }catch(e){}
-      const sl=syn.toLowerCase();
-      for(const k of r.filter((k,i)=>i<2||(k.name||"").toLowerCase().includes(sl)).slice(0,10))
-        if(!seen.has(k.id)&&ids.length<40){ seen.add(k.id); ids.push(k.id); }
+  cands.push(t);
+  for(const w of t.split(/\s+/)) if(SV2EN[w]) cands.push(SV2EN[w]);
+  const seen=new Set(), ids=[]; let ord=t;
+  const namn=k=>(k.name||"").toLowerCase();
+  const ta=(r,c)=>{   // alla varianter av ordet (bank robbery, train robbery ...); annars de 3 närmaste
+    const med=r.filter(k=>namn(k).includes(c));
+    for(const k of (med.length?med:r.slice(0,3)).slice(0,20)) if(!seen.has(k.id)&&ids.length<60){ seen.add(k.id); ids.push(k.id); }
+  };
+  for(let c of cands){
+    let r=await sokKw(c);
+    if(r.length && !r.some(k=>namn(k).includes(c))){   // felstavat ("carebeean") → sök om på rätta ordet
+      const n=namn(r[0]);
+      if(editAvstand(c,n)<=Math.max(1,Math.floor(c.length/3))){ c=n; r=await sokKw(c); }
     }
+    ta(r,c); if(ids.length){ ord=c; break; }
   }
-  return ids;
+  if(ids.length){   // närliggande teman
+    const syn=TEMA_SYN[ord]||[], svar=await Promise.all(syn.map(sokKw));
+    svar.forEach((r,i)=>{ const ex=r.filter(k=>namn(k)===syn[i]); ta(ex.length?ex:r.slice(0,2),syn[i]); });
+  }
+  return {ids,ord};
 }
 async function personMatch(term){
   const t=term.trim().toLowerCase();
@@ -460,12 +473,16 @@ async function resolveQuery(term){
   if(pid) return {kind:"person",person:pid};
   const words=term.toLowerCase().split(/\s+/).filter(w=>!STOPWORDS.has(w)&&w.length>1);
   if(words.length>=2){
+    const fras=term.trim().toLowerCase();   // finns hela frasen som tema ("tropical island") → använd den
+    if(SV2EN[fras]||TEMA_SYN[fras]||(await sokKw(fras)).some(k=>(k.name||"").toLowerCase()===fras)){
+      const f=await keywordIds(term); if(f.ids.length) return {kind:"keywords_or",ids:f.ids,ord:f.ord};
+    }
     const andIds=[];
     for(const w of words){ const kid=await firstKeywordId(SV2EN[w]||w); if(kid) andIds.push(kid); }
     if(andIds.length>=2) return {kind:"keywords_and",ids:andIds};
   }
-  const ids=await keywordIds(term);
-  if(ids.length) return {kind:"keywords_or",ids};
+  const {ids,ord}=await keywordIds(term);
+  if(ids.length) return {kind:"keywords_or",ids,ord};
   return {kind:"title"};
 }
 
@@ -495,10 +512,49 @@ async function enrichResults(raw,sort){
   return out;
 }
 
+/* ====================== Kandidatström ======================
+   Väver ihop en sidolista (titelträffar, favoritförslag) med TMDb:s discover-lista till EN lista i
+   fallande ordning, och hämtar bara så långt som behövs. TMDb kostar ingen OMDb-kvot, så urvalet kan
+   vara tusentals titlar medan betyg bara slås upp för de sidor som visas. */
+const streamCache={};
+function sortVal(m){ return SORT.value==="date" ? (m.release_date||m.first_air_date||"") : (m.vote_average||0); }
+function mkStream(side, fetchDisc, keep){
+  const fall=(a,b)=>{ const x=sortVal(a),y=sortVal(b); return x<y?1:x>y?-1:0; };
+  side=side.filter(keep).sort(fall);
+  const st={out:[],seen:new Set(),pg:0,tot:1,antal:0,sett:0,behallna:0,kedja:Promise.resolve()};
+  const in_=l=>l.forEach(m=>{ if(!st.seen.has(m.id)){ st.seen.add(m.id); st.out.push(m); } });
+  const slut=()=>st.pg>=st.tot;
+  async function fyll(n){
+    while(st.out.length<n && !slut()){
+      const d=await fetchDisc(st.pg+1);
+      st.pg++; st.tot=Math.min(d.total_pages||1,500); st.antal=d.total_results||0;
+      const r=d.results||[], med=r.filter(keep); st.sett+=r.length; st.behallna+=med.length;
+      const grans=r.length?sortVal(r[r.length-1]):null;
+      const k=(slut()||grans===null)?side.length:side.filter(m=>sortVal(m)>=grans).length;
+      in_(med.concat(side.splice(0,k)).sort(fall));
+    }
+  }
+  st.uppskattat=()=>st.out.length+side.length+(slut()||!st.sett?0:Math.round(Math.max(0,st.antal-st.sett)*st.behallna/st.sett));
+  st.sida=async p=>{
+    st.kedja=st.kedja.catch(()=>{}).then(()=>fyll(p*20)); await st.kedja;
+    return {raw:st.out.slice((p-1)*20,p*20), total_pages:Math.max(1,Math.ceil(st.uppskattat()/20)), antal:st.uppskattat()};
+  };
+  return st;
+}
+async function getStream(sig, skapa){
+  if(!streamCache[sig]){
+    const ks=Object.keys(streamCache); if(ks.length>15) delete streamCache[ks[0]];
+    const p=streamCache[sig]=skapa(); p.catch(()=>{ delete streamCache[sig]; });
+  }
+  return streamCache[sig];
+}
+function inomAr(m,ymin,ymax){ const y=(m.release_date||m.first_air_date||"").slice(0,4); return !/^\d+$/.test(y)||(ymin<=+y&&+y<=ymax); }
+const planCache={};
+
 /* ====================== Sökning ====================== */
 async function searchMovies(query,page,ymin,ymax,media,genres){
   const isTv=media==="tv";
-  const plan=query ? await resolveQuery(query) : {kind:"top"};   // tom sökning = topplista
+  const plan=query ? (planCache[query]||(planCache[query]=await resolveQuery(query))) : {kind:"top"};   // tom sökning = topplista
   const {blacklist,without}=genreSetup(genres);
   const minR=+MINR.value||0;
   const vaFloor=minR>0?{"vote_average.gte":Math.max(0,minR-1)}:{};   // fyllnadare sidor vid betygsgolv
@@ -510,7 +566,17 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
     {"vote_count.gte":40,"first_air_date.gte":ymin+"-01-01","first_air_date.lte":ymax+"-12-31",
      sort_by:discSort(true),language:"en-US",page,without_genres:without},vaFloor,woc,ex||{}));
 
-  let raw=[], total_pages=1, mode;
+  let raw=[], total_pages=1, mode, antal=null;
+  const titelSok=async()=>{
+    mode="titel";
+    const st=await getStream(JSON.stringify(["titel",query,ymin,ymax,media,WEST.checked,SORT.value]),async()=>{
+      const r=(await Promise.all([1,2,3,4,5].map(pg=>tmdb("/search/"+media,
+        {query,include_adult:"false",language:"en-US",page:pg}).catch(()=>({}))))).flatMap(d=>d.results||[]);
+      const bra=r.filter(m=>(m.vote_count||0)>=10);   // skräpträffar utan röster bara om inget annat finns
+      return mkStream(bra.length?bra:r,async()=>({results:[]}),m=>inomAr(m,ymin,ymax));
+    });
+    const d=await st.sida(page); raw=tag(d.raw,media); total_pages=d.total_pages; antal=d.antal;
+  };
   if(plan.kind==="top"){
     mode="topplista";
     const d=isTv?await discTv({}):await discMovie({"vote_count.gte":500});
@@ -534,53 +600,45 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
   }else if(plan.kind==="keywords_and"||plan.kind==="keywords_or"){
     mode="tema"; const op=plan.kind==="keywords_and"?",":"|";
     const ids=plan.ids.filter(id=>!brokenKw.has(id));   // hoppa kända trasiga nyckelord direkt
-    // tre TMDb-sidor per visad sida (filtren gallrar annars bort det mesta av en enda sida)
-    const discKw1=async(kw,pg)=>{ try{ return isTv?await discTv({with_keywords:kw,"vote_count.gte":15,page:pg}):await discMovie({with_keywords:kw,page:pg}); }catch(e){ return null; } };
-    const discKw=async kw=>{
-      const first=await discKw1(kw,page*3-2); if(!first) return null;
-      const tp=first.total_pages||1, more=[];
-      for(const pg of [page*3-1,page*3]) if(pg<=tp) more.push(discKw1(kw,pg));
-      const rest=(await Promise.all(more)).filter(Boolean);
-      return {results:(first.results||[]).concat(...rest.map(r=>r.results||[])), total_pages:Math.ceil(tp/3)};
+    const golv=isTv?10:20;
+    const disc1=async(kw,pg)=>{ const x={with_keywords:kw,"vote_count.gte":golv,page:pg}; try{ return isTv?await discTv(x):await discMovie(x); }catch(e){ return null; } };
+    const hamta=async pg=>{
+      const d=ids.length?await disc1(ids.join(op),pg):null; if(d||!ids.length) return d||{results:[]};
+      // TMDb 500 → prova ett i taget, markera trasiga så de hoppas nästa gång
+      const parts=(await Promise.all(ids.map(async id=>{ const r=await disc1(""+id,pg); if(!r) brokenKw.add(id); return r; }))).filter(Boolean);
+      return {results:parts.flatMap(x=>x.results||[]), total_pages:Math.max(1,...parts.map(x=>x.total_pages||1)),
+              total_results:parts.reduce((n,x)=>n+(x.total_results||0),0)};
     };
-    let dd = ids.length ? await discKw(ids.join(op)) : null;
-    if(!dd && ids.length){   // TMDb 500 → prova ett i taget, markera trasiga så de hoppas nästa gång
-      const parts=(await Promise.all(ids.map(async id=>{ const r=await discKw(""+id); if(!r) brokenKw.add(id); return r; }))).filter(Boolean);
-      if(parts.length){
-        const seen=new Set(), merged=[];
-        parts.forEach(p=>(p.results||[]).forEach(m=>{ if(!seen.has(m.id)){ seen.add(m.id); merged.push(m); } }));
-        dd={results:merged, total_pages:Math.max(...parts.map(p=>p.total_pages||1))};
-      }
-    }
-    if(dd){ raw=tag(dd.results||[],media); total_pages=dd.total_pages||1; }
+    const sig=JSON.stringify(["t",query,ymin,ymax,media,minR,WEST.checked,SORT.value,[...(genres||[])].sort()]);
+    const st=await getStream(sig,async()=>{
+      // titlar som INNEHÅLLER ordet: nyckelorden är glest satta, så många filmer saknar dem
+      const t=(await Promise.all([1,2,3].map(pg=>tmdb(isTv?"/search/tv":"/search/movie",
+        {query:plan.ord||query,include_adult:"false",language:"en-US",page:pg}).catch(()=>({}))))).flatMap(d=>d.results||[])
+        .filter(m=>(m.vote_count||0)>=golv&&(m.vote_average||0)>=minR-1);
+      return mkStream(tag(t,media),hamta,m=>inomAr(m,ymin,ymax)&&genreKeep(m,blacklist)&&(!WEST.checked||WEST_LANGS.has(m.original_language)));
+    });
+    const d=await st.sida(page); raw=tag(d.raw,media); total_pages=d.total_pages; antal=d.antal;
     // om dd null (alla nyckelord trasiga) → tom raw → titel-fallback nedan
   }else{
-    mode="titel";
-    if(isTv){ const st=await tmdb("/search/tv",{query,include_adult:"false",language:"en-US",page});
-      raw=tag(st.results||[],"tv"); total_pages=st.total_pages||1; }
-    else{ const sm=await tmdb("/search/movie",{query,include_adult:"false",language:"en-US",page});
-      raw=tag(sm.results||[],"movie"); total_pages=sm.total_pages||1; }
+    await titelSok();
   }
 
   // Fallback: tema/person gav inget → tolka det som en TITEL istället
   // (t.ex. "the thing", "batman" råkar matcha nyckelord men är egentligen titlar)
-  if(raw.length===0 && mode!=="titel" && mode!=="topplista"){
-    mode="titel";
-    if(isTv){ const st=await tmdb("/search/tv",{query,include_adult:"false",language:"en-US",page});
-      raw=tag(st.results||[],"tv"); total_pages=st.total_pages||1; }
-    else{ const sm=await tmdb("/search/movie",{query,include_adult:"false",language:"en-US",page});
-      raw=tag(sm.results||[],"movie"); total_pages=sm.total_pages||1; }
+  if(raw.length===0 && page===1 && mode!=="titel" && mode!=="topplista"){
+    await titelSok();
   }
 
+  const grans=raw.length?Math.min(...raw.map(m=>m.vote_average||0)):null;
   raw=raw.filter(m=>{
     const date=m.release_date||m.first_air_date||""; const y=date.slice(0,4);
     if(/^\d+$/.test(y)&&!(ymin<=+y&&+y<=ymax)) return false;
     return genreKeep(m,blacklist);
   });
   raw.sort((a,b)=>((b.vote_average||0)-(a.vote_average||0)));
-  raw=raw.slice(0,mode==="tema"?60:30);   // berika färre (en sida visas ändå) → snabbare
+  raw=raw.slice(0,30);   // berika färre (en sida visas ändå) → snabbare
   const results=await enrichResults(raw,true);
-  return {mode,page,total_pages:Math.min(total_pages,500),results};
+  return {mode,page,total_pages:Math.min(total_pages,500),results,antal,grans};
 }
 
 /* ====================== Betyg (kom ihåg sedda) ====================== */
@@ -595,14 +653,13 @@ const recCache={};
 // Pool för betyg-sortering: hämtar flera API-sidor, berikar med IMDb, sorterar GLOBALT.
 // Så att sida 2 alltid har lägre betyg än sida 1 (annars sorteras bara sidan man ser).
 const poolCache={};
-const POOL_MAX_PAGES=25;   // tak för hur långt man kan bläddra (hämtas bara vid behov)
-const POOL_START=2;       // API-sidor som hämtas vid första sökningen (sparar OMDb-kvot)
-// Ny batch sorteras för sig och läggs SIST → sidor man redan sett ändras inte när poolen växer.
+const POOL_MAX_PAGES=100;   // tak för hur långt man kan bläddra (hämtas bara vid behov)
 function poolAdd(pool, datas){
-  const seen=new Set(pool.items.map(m=>m.media+":"+m.id)), batch=[];
-  datas.forEach(d=>((d&&d.results)||[]).forEach(m=>{ const k=m.media+":"+m.id; if(!seen.has(k)){ seen.add(k); batch.push(m); } }));
-  batch.sort((a,b)=>ratingOf(b)-ratingOf(a));
-  pool.items.push(...batch);
+  const seen=new Set(pool.items.map(m=>m.media+":"+m.id));
+  datas.forEach(d=>{
+    ((d&&d.results)||[]).forEach(m=>{ const k=m.media+":"+m.id; if(!seen.has(k)){ seen.add(k); pool.items.push(m); } });
+    if(d&&d.grans!=null) pool.grans=d.grans;
+  });
 }
 function poolMer(pool){ return pool.loaded<Math.min(pool.apiTotal,POOL_MAX_PAGES); }
 function poolGrow(pool){   // hämtar EN API-sida till; samtidiga anrop delar samma hämtning
@@ -610,93 +667,101 @@ function poolGrow(pool){   // hämtar EN API-sida till; samtidiga anrop delar sa
   if(!poolMer(pool)) return Promise.resolve(false);
   const pg=pool.loaded+1;
   pool.loading=pool.fetchApiPage(pg).catch(()=>({results:[]})).then(d=>{
+    if(d.total_pages) pool.apiTotal=d.total_pages;
+    if(d.antal!=null) pool.antal=d.antal;
     pool.loaded=pg; poolAdd(pool,[d]); pool.loading=null; return true; });
   return pool.loading;
 }
 async function buildPool(sig, fetchApiPage){
   if(poolCache[sig]) return poolCache[sig];
   const first=await fetchApiPage(1);
-  const pool={items:[], mode:first.mode, apiTotal:first.total_pages||1, first, loaded:1, fetchApiPage, loading:null};
+  const pool={items:[], mode:first.mode, apiTotal:first.total_pages||1, first, antal:first.antal, loaded:1, fetchApiPage, loading:null};
   poolAdd(pool,[first]);
-  while(pool.loaded<POOL_START && poolMer(pool)) await poolGrow(pool);
   poolCache[sig]=pool;
   if(Object.keys(poolCache).length>15) delete poolCache[Object.keys(poolCache)[0]];
   return pool;
 }
-// Sidorna LÅSES när de byggs: sida k = de första 20 titlarna som klarar filtren och inte redan
-// visats på en tidigare sida. Då kan inget visas två gånger, även om filtrets utfall ändras mellan
-// sidbyten (t.ex. när OMDb-kvoten tar slut och "Endast IMDb" slutar gälla).
-async function pagedPool(pool, page){
-  const per=20, key=m=>m.media+":"+m.id;
-  if(!pool.sidor) pool.sidor=[];
-  page=Math.max(1,page);
-  while(pool.sidor.length<page){
-    const used=new Set(pool.sidor.flat().map(key));
-    const ledigt=()=>viewFilter(pool.items,true).filter(m=>!used.has(key(m)));
-    let n=0;   // tak 8 API-sidor per byggd sida (filter som tömmer allt får inte bränna kvoten)
-    while(ledigt().length<per && poolMer(pool) && n++<8) await poolGrow(pool);
-    const nya=ledigt().slice(0,per);
-    if(!nya.length) break;   // inget mer finns
-    pool.sidor.push(nya);
+// GLOBAL IMDb-ordning utan att slå upp tusentals betyg: kandidaterna kommer i fallande TMDb-betyg
+// (gratis), och en titel visas först när dess IMDb-betyg är så högt att inget ohämtat rimligen slår den
+// (pool.grans + IMDB_MARGINAL). Övriga väntar till en senare sida. Sidorna LÅSES när de byggs, så
+// inget kan visas två gånger.
+const IMDB_MARGINAL=0.6;
+const EXAKT_MAX=200;   // så här små urval hämtas i sin helhet → exakt ordning
+async function poolAllt(pool){
+  while(poolMer(pool)){
+    if(pool.loading) await pool.loading;
+    const fran=pool.loaded+1, till=Math.min(pool.apiTotal,POOL_MAX_PAGES); if(fran>till) break;
+    const ds=await Promise.all(Array.from({length:till-fran+1},(_,i)=>pool.fetchApiPage(fran+i).catch(()=>({results:[]}))));
+    pool.loaded=till; poolAdd(pool,ds);
+    const sist=ds[ds.length-1]; if(sist.total_pages) pool.apiTotal=sist.total_pages;
   }
+}
+function byggSida(pool,k){   // seriellt: förladdning och klick får aldrig bygga samma sida samtidigt
+  pool.bygg=(pool.bygg||Promise.resolve()).catch(()=>{}).then(async()=>{
+    const per=20, key=m=>m.media+":"+m.id;
+    if(!pool.sidor) pool.sidor=[];
+    if(pool.antal!=null && pool.antal<=EXAKT_MAX && !pool.sidor.length) await poolAllt(pool);
+    while(pool.sidor.length<k){
+      const visade=pool.visade||(pool.visade=new Set());
+      const lediga=()=>viewFilter(pool.items,true).filter(m=>!visade.has(key(m))).sort((a,b)=>ratingOf(b)-ratingOf(a));
+      const mogna=()=>lediga().filter(m=>ratingOf(m)>=(pool.grans??99)+IMDB_MARGINAL).length;
+      let n=0;   // tak per sida så ett snävt filter inte bränner kvoten
+      while(poolMer(pool) && mogna()<per && n++<12) await poolGrow(pool);
+      const nya=lediga().slice(0,per);
+      if(!nya.length) break;
+      nya.forEach(m=>visade.add(key(m))); pool.sidor.push(nya);
+    }
+  });
+  return pool.bygg;
+}
+async function pagedPool(pool, page){
+  page=Math.max(1,page);
+  await byggSida(pool,page);
   page=Math.min(page, Math.max(1,pool.sidor.length));
-  const used=new Set(pool.sidor.flat().map(key));
-  const restFinns=viewFilter(pool.items,true).some(m=>!used.has(key(m)));
-  const mer=poolMer(pool)||restFinns;
-  const tp=Math.max(1,pool.sidor.length)+(mer?1:0);
-  if(poolMer(pool) && !restFinns) poolGrow(pool);   // förladda i bakgrunden
-  return {mode:pool.mode, page, total_pages:Math.max(tp,page), results:pool.sidor[page-1]||[]};
+  const kvar=viewFilter(pool.items,true).filter(m=>!pool.visade.has(m.media+":"+m.id)).length;
+  const n=pool.sidor.length, mer=poolMer(pool);
+  const tp=Math.max(1, n+Math.ceil(kvar/20), mer?Math.max(n+1,Math.ceil((pool.antal||0)/20)):0);
+  byggSida(pool,page+1).catch(()=>{});   // förladda nästa sida i bakgrunden
+  return {mode:pool.mode, page, total_pages:tp, results:pool.sidor[page-1]||[], antal:mer?pool.antal:null};
 }
 async function recommendPool(titles,ymin,ymax,media,genres){
-  const isTv=media==="tv";
-  const path=isTv?"/search/tv":"/search/movie";
-  const {blacklist}=genreSetup(genres);
-  const liked=new Set(), recognized=[], unknown=[];
-  await Promise.all(titles.map(async t=>{
-    let res=[];
-    try{ res=((await tmdb(path,{query:t,include_adult:"false",language:"en-US"})).results||[]); }catch(e){}
-    const hit=res[0];
-    if(hit){ liked.add(media+":"+hit.id); recognized.push({q:t,title:hit.title||hit.name,id:hit.id,media}); }
-    else unknown.push(t);
-  }));
-  if(!liked.size) return {ranked:[],score:{},recognized:[],unknown};
+  const isTv=media==="tv", {blacklist,without}=genreSetup(genres), minR=+MINR.value||0;
+  // Favoriterna slås upp som film ELLER serie. Bara de av rätt typ ger direkta förslag; resten ger smak.
+  // (Att söka filmfavoriter bland serier gav slumpträffar som "London 2012 Olympic Games".)
+  const taste=await tasteProfile(titles,media);
+  const recognized=taste.hits.map(h=>({q:h.q,title:h.title})), unknown=taste.unknown;
   const all=[];
-  await Promise.all([...liked].map(async item=>{
-    const [mt,mid]=item.split(":");
-    for(const kind of ["recommendations","similar"]){
-      for(const pg of [1,2]){
-        try{ const d=await tmdb(`/${mt}/${mid}/${kind}`,{language:"en-US",page:pg});
-             (d.results||[]).forEach(r=>{ r._mt=mt; all.push(r); });
-             if(pg>=(d.total_pages||1)) break; }catch(e){ break; }
-      }
-    }
-  }));
-  const score={}, rawByKey={};
-  for(const r of all){
-    const rid=r.id, key=(r._mt||"movie")+":"+rid;
-    if(!rid||liked.has(key)||(key in RATED)) continue;   // hoppa över redan betygsatta
-    const date=r.release_date||r.first_air_date||""; const y=date.slice(0,4);
-    if(/^\d+$/.test(y)&&!(ymin<=+y&&+y<=ymax)) continue;
-    if(!genreKeep(r,blacklist)) continue;
-    score[key]=(score[key]||0)+1; rawByKey[key]=r;
-  }
-  const ranked=Object.entries(rawByKey).sort((a,b)=>{
-    const sa=score[a[0]]||0, sb=score[b[0]]||0;
-    if(sb!==sa) return sb-sa; return (b[1].vote_average||0)-(a[1].vote_average||0);
-  }).slice(0,240).map(e=>e[1]);
-  return {ranked,score,recognized,unknown};
+  await Promise.all([...taste.own].filter(k=>k.startsWith(media+":")).flatMap(k=>["recommendations","similar"].flatMap(kind=>[1,2].map(async pg=>{
+    try{ all.push(...((await tmdb(`/${media}/${k.split(":")[1]}/${kind}`,{language:"en-US",page:pg})).results||[])); }catch(e){}
+  }))));
+  const score={}, uniq={};
+  for(const r of all){ score[r.id]=(score[r.id]||0)+1; uniq[r.id]=r; }
+  const golv=isTv?50:200, smak=taste.genres, krav=Math.min(2,smak.length);
+  const passar=m=>(m.genre_ids||[]).filter(g=>smak.includes(g));
+  const keep=m=>{ const k=media+":"+m.id;
+    return !(k in RATED)&&!taste.own.has(k)&&inomAr(m,ymin,ymax)&&genreKeep(m,blacklist)
+      &&(!WEST.checked||WEST_LANGS.has(m.original_language))&&(score[m.id]||passar(m).length>=krav); };
+  const side=Object.values(uniq).filter(m=>(m.vote_count||0)>=30&&(m.vote_average||0)>=minR-1);
+  // Favoriternas förslag tar slut efter några hundra → fyll på med allt i samma genrer (minst två smakgenrer)
+  const hamta=async pg=>{
+    if(!smak.length) return {results:[]};
+    const p={sort_by:discSort(isTv),language:"en-US",page:pg,without_genres:without,with_genres:smak.join("|"),"vote_count.gte":golv};
+    if(minR>0) p["vote_average.gte"]=Math.max(0,minR-1);
+    if(WEST.checked) p.with_origin_country=WEST_COUNTRIES;
+    const f=isTv?"first_air_date":"primary_release_date";
+    p[f+".gte"]=ymin+"-01-01"; p[f+".lte"]=ymax+"-12-31";
+    return tmdb("/discover/"+media,p);
+  };
+  return {st:mkStream(side,hamta,keep),score,passar,recognized,unknown};
 }
 async function recommendMovies(titles,ymin,ymax,media,page,genres){
-  const ck=JSON.stringify([titles,ymin,ymax,media,(genres||[]).slice().sort()]);
-  let pool=recCache[ck];
-  if(!pool){ pool=await recommendPool(titles,ymin,ymax,media,genres); recCache[ck]=pool; }
-  const ranked=pool.ranked, score=pool.score, total=ranked.length, per=20;
-  const total_pages=Math.max(1,Math.ceil(total/per));
-  page=Math.min(Math.max(1,page),total_pages);
-  const chunk=ranked.slice((page-1)*per,page*per);
-  const out=await enrichResults(chunk,false);
-  out.forEach(it=>it.overlap=score[it.media+":"+it.id]||0);
-  return {mode:"rekommendation",page,total_pages,results:out,recognized:pool.recognized,unknown:pool.unknown};
+  const ck=JSON.stringify([titles,ymin,ymax,media,+MINR.value,ONLYIMDB.checked,WEST.checked,SORT.value,[...(genres||[])].sort()]);
+  if(!recCache[ck]) recCache[ck]=await recommendPool(titles,ymin,ymax,media,genres);
+  const rp=recCache[ck], d=await rp.st.sida(page);
+  const raw=tag(d.raw,media), out=await enrichResults(raw,false);
+  out.forEach((it,i)=>{ it.overlap=rp.score[it.id]||0;
+    if(!it.overlap) it.whyText="Matchar din smak: "+rp.passar(raw[i]).map(g=>GMAP[g]).filter(Boolean).slice(0,3).join(", "); });
+  return {mode:"rekommendation",page,total_pages:d.total_pages,antal:d.antal,grans:raw.length?Math.min(...raw.map(m=>m.vote_average||0)):null,results:out,recognized:rp.recognized,unknown:rp.unknown};
 }
 
 /* ====================== Nya släpp i din smak ====================== */
@@ -711,12 +776,13 @@ async function tasteProfile(titles,media){
   // Att söka filmfavoriter bland TV-serier gav slumpträffar → smak som "Animation, Dokumentär".
   const M2TV={28:10759,12:10759,878:10765,14:10765,27:9648,53:9648,10752:10768};
   const TV2M={10759:28,10765:878,10768:10752};
-  const counts={}, own=new Set();
+  const counts={}, own=new Set(), hits=[], unknown=[];
   await Promise.all(titles.map(async t=>{
     try{
       const res=((await tmdb("/search/multi",{query:t,include_adult:"false",language:"en-US"})).results||[])
         .filter(r=>r.media_type==="movie"||r.media_type==="tv");
-      const hit=res[0]; if(!hit) return;
+      const hit=res[0]; if(!hit){ unknown.push(t); return; }
+      hits.push({q:t,title:hit.title||hit.name});
       own.add(hit.media_type+":"+hit.id);
       const seen=new Set();
       (hit.genre_ids||[]).forEach(g=>{
@@ -732,7 +798,7 @@ async function tasteProfile(titles,media){
   const sorted=Object.entries(counts).filter(e=>!BORT.has(+e[0])).sort((a,b)=>b[1]-a[1]);
   let top=sorted.filter(e=>e[1]>=2).map(e=>+e[0]);
   if(top.length<2) top=sorted.slice(0,3).map(e=>+e[0]);
-  const out={genres:top.slice(0,5), counts, own};
+  const out={genres:top.slice(0,5), counts, own, hits, unknown};
   tasteCache[ck]=out; return out;
 }
 
@@ -782,12 +848,13 @@ async function newReleases(page){
         const hits=(raw[i].genre_ids||[]).filter(g=>taste.genres.includes(g)).map(g=>GMAP[g]).filter(Boolean);
         if(hits.length) it.whyText="Matchar din smak: "+hits.slice(0,2).join(", ");
       });
-      return {mode:"nytt",page:pg,total_pages:Math.min(d.total_pages||1,500),results};
+      const dr=d.results||[];
+      return {mode:"nytt",page:pg,total_pages:Math.min(d.total_pages||1,500),results,antal:d.total_results,grans:dr.length?Math.min(...dr.map(m=>m.vote_average||0)):null};
     };
     const gnames=taste.genres.map(g=>GMAP[g]).filter(Boolean).join(", ");
     $("#newinfo").innerHTML=`Din smak: ${esc(gnames)} — släppt senaste ${esc(periodTxt)}.`;
     if(SORT.value==="rating"){   // global sortering över sidor
-      const sig=JSON.stringify(["n",days,mediaMode,+MINR.value,WEST.checked,[...selectedCats()].sort()]);
+      const sig=JSON.stringify(["n",days,mediaMode,+MINR.value,ONLYIMDB.checked,WEST.checked,[...selectedCats()].sort()]);
       const pool=await buildPool(sig,fetchPage); render(await pagedPool(pool,page));
     }else{
       let d=await fetchPage(page); d=await seekNonEmpty(fetchPage,d); render(d);
@@ -861,7 +928,7 @@ SORT.addEventListener("change",()=>{ LS.set("film_sort",SORT.value); rerun(); })
 // Endast IMDb-betyg – filtrerar direkt (döljer röda TMDb-fallbacks)
 const ONLYIMDB=$("#onlyimdb");
 ONLYIMDB.checked=LS.get("film_onlyimdb","0")==="1";
-ONLYIMDB.addEventListener("change",()=>{ LS.set("film_onlyimdb",ONLYIMDB.checked?"1":"0"); draw(); });
+ONLYIMDB.addEventListener("change",()=>{ LS.set("film_onlyimdb",ONLYIMDB.checked?"1":"0"); SORT.value==="rating"?rerun():draw(); });
 
 // Endast USA/EU – filtrerar bort asiatiskt/Bollywood m.m.
 const WEST=$("#westonly");
@@ -1031,7 +1098,7 @@ async function go(page){
   try{
     const fp=p=>searchMovies(q,p,+YMIN.value,+YMAX.value,mediaMode,selectedCats());
     if(SORT.value==="rating"){   // global sortering över sidor
-      const sig=JSON.stringify(["s",q,+YMIN.value,+YMAX.value,mediaMode,+MINR.value,WEST.checked,[...selectedCats()].sort()]);
+      const sig=JSON.stringify(["s",q,+YMIN.value,+YMAX.value,mediaMode,+MINR.value,ONLYIMDB.checked,WEST.checked,[...selectedCats()].sort()]);
       const pool=await buildPool(sig,fp); render(await pagedPool(pool,page));
     }else{
       let d=await fp(page); d=await seekNonEmpty(fp,d); render(d);
@@ -1050,7 +1117,7 @@ async function recommend(page){
     const fp=p=>recommendMovies(titles,+YMIN.value,+YMAX.value,mediaMode,p,selectedCats());
     let d;
     if(SORT.value==="rating"){   // global betyg-sortering över sidor (som sök/nya)
-      const sig=JSON.stringify(["r",[...titles].sort(),+YMIN.value,+YMAX.value,mediaMode,+MINR.value,[...selectedCats()].sort()]);
+      const sig=JSON.stringify(["r",[...titles].sort(),+YMIN.value,+YMAX.value,mediaMode,+MINR.value,ONLYIMDB.checked,WEST.checked,[...selectedCats()].sort()]);
       const pool=await buildPool(sig,fp);
       d=await pagedPool(pool,page);
       d.recognized=pool.first.recognized; d.unknown=pool.first.unknown;
@@ -1067,9 +1134,10 @@ async function recommend(page){
 function loadPage(p){ (cur.mode==="rec"?recommend:cur.mode==="new"?newReleases:go)(p); }
 
 /* Betygsklick (endast på rekommendationskort) */
-function pruneFromPools(media,id){
-  const key=media+":"+id;
-  for(const k in recCache){ const p=recCache[k]; if(p&&p.ranked) p.ranked=p.ranked.filter(r=>((r._mt||"movie")+":"+r.id)!==key); }
+function pruneFromPools(media,id){   // betygsatt titel ska inte synas igen när man bläddrar tillbaka
+  const bort=m=>m.media+":"+m.id!==media+":"+id;
+  for(const k in poolCache){ const p=poolCache[k]; if(p.mode!=="rekommendation"&&p.mode!=="nytt") continue;
+    p.items=p.items.filter(bort); if(p.sidor) p.sidor=p.sidor.map(x=>x.filter(bort)); }
 }
 function addFavorite(title){
   const list=(LIKES.value||"").split("\n").map(s=>s.trim()).filter(Boolean);  // textarutan = sanning
@@ -1138,10 +1206,11 @@ function draw(){
   const head = d.total_pages>1
     ? `Sida ${d.page} av ${d.total_pages} · ${rows.length} på sidan (${modeTxt})${filtNote}`
     : `${rows.length} titlar (${modeTxt})${filtNote}`;
+  const urval=d.antal>20?` · cirka ${d.antal.toLocaleString("sv-SE")} titlar i urvalet, fler laddas när du bläddrar`:"";
   let emptyMsg="Inga träffar.";
   if(ONLYIMDB.checked) emptyMsg="Inga med IMDb-betyg här – prova att stänga av \"Endast IMDb-betyg\" eller vidga perioden.";
   else if(minR>0) emptyMsg=`Inga med betyg ≥ ${minR.toFixed(1)} här – sänk betyget eller vidga perioden.`;
-  $("#status").textContent=(rows.length ? head : emptyMsg)
+  $("#status").textContent=(rows.length ? head+urval : emptyMsg)
     + (omdbSlut() ? " · OMDb-kvoten (1000/dygn) är slut — visar TMDb-betyg (röda) tills den återställs" : "");
   $("#grid").innerHTML=rows.map(m=>{
     const isImdb=m.imdb_rating!=null;
