@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Filmutforskare 1.11</title>
+<title>Filmutforskare 1.12</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='14' width='56' height='40' rx='6' fill='%23171b22' stroke='%234da3ff' stroke-width='3'/%3E%3Cpath d='M4 26 L60 26' stroke='%234da3ff' stroke-width='2'/%3E%3Cg fill='%234da3ff'%3E%3Cpolygon points='10,14 18,14 12,26 4,26'/%3E%3Cpolygon points='22,14 30,14 24,26 16,26'/%3E%3Cpolygon points='34,14 42,14 36,26 28,26'/%3E%3Cpolygon points='46,14 54,14 48,26 40,26'/%3E%3C/g%3E%3Cpolygon points='26,34 26,48 40,41' fill='%23f5c451'/%3E%3C/svg%3E">
 <style>
   :root{--bg:#0e1116;--card:#171b22;--mut:#8b97a7;--fg:#e7ecf2;--acc:#4da3ff;--gold:#f5c451}
@@ -128,7 +128,7 @@
 <body>
 
 <header>
-  <h1>Filmutforskare 1.11</h1>
+  <h1>Filmutforskare 1.12</h1>
   <div class="sub">Sök på <b>tema</b> (fängelsefilm, rymd, heist), <b>titel</b>, <b>skådespelare</b> eller <b>regissör</b> (Van Damme, Tarantino) — sorterat efter betyg</div>
 </header>
 
@@ -557,7 +557,7 @@ async function wikiEn(t){   // engelska namnet på ett svenskt ord, för ord som
 }
 // → {ids, ord, tema}: nyckelords-id, ordet som faktiskt användes (översatt/rättstavat) och relevansregeln
 async function keywordIds(term){
-  const t=sokNorm(term), namn=k=>(k.name||"").toLowerCase().trim();
+  const t=sokNorm(term), namn=k=>(k.name||"").toLowerCase().trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const bygg=async(ord,grupp)=>{
     const ws=[...new Set([ord,...(grupp?grupp.kw:[])])], rx=ordRx([ord]);
     const svar=await Promise.all(ws.map(sokKw)), ids=new Set(), stark=new Set();
@@ -590,6 +590,60 @@ async function tydlig(m,media,tema,ord,krav=2){   // handlar titeln verkligen om
   const ks=await KWC.get(key);
   return ks.some(i=>tema.stark.has(i))||ks.filter(i=>tema.ids.has(i)).length>=(iTitel?1:krav);
 }
+/* ---- Wikipedias listor ("Films set in Colombia", "Films about libraries") ----
+   TMDb:s etiketter är glest satta för platser och smala ämnen. Listorna kopplas till TMDb via Wikidata-id. */
+async function wp(x){
+  for(let i=0;i<3;i++){
+    const r=await fetch("https://en.wikipedia.org/w/api.php?"+new URLSearchParams({action:"query",format:"json",origin:"*",...x}));
+    if(r.ok) return r.json();
+    if(r.status!==429) break;
+    await new Promise(k=>setTimeout(k,800*(i+1)));
+  }
+  throw new Error("Wikipedia svarar inte");
+}
+// svenska landsnamn → engelska, ur webbläsarens egen landslista ("mexiko" → "mexico")
+const LAND={}; try{ const sv=new Intl.DisplayNames(["sv"],{type:"region",fallback:"none"}), en=new Intl.DisplayNames(["en"],{type:"region",fallback:"none"}), A=[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  A.forEach(a=>A.forEach(b=>{ const x=sv.of(a+b), y=en.of(a+b); if(x&&y&&!LAND[x.toLowerCase()]) LAND[x.toLowerCase()]=y.toLowerCase(); })); }catch(e){}
+const WKAT=new Map();
+function wikiKat(ord,media,nytt){   // → {plats, kat:[kategorier som finns]}
+  const key=media+":"+ord;
+  if(!WKAT.has(key)) WKAT.set(key,(async()=>{
+    const T=ord.replace(/(^|[\s-])\p{L}/gu,x=>x.toUpperCase()), fl=/s$/.test(ord)?ord:/[^aeiou]y$/.test(ord)?ord.slice(0,-1)+"ies":ord+"s";
+    const tv=media==="tv", set=tv?"Television shows set in ":"Films set in ", om=tv?"Television series about ":"Films about ";
+    const plats=[set+T,set+"the "+T], amne=[set+fl,set+ord,om+fl,om+ord,om+T,...(tv?[]:[T+" films","Films set on "+fl])];
+    const d=await wp({titles:[...new Set([...plats,...amne])].map(x=>"Category:"+x).join("|"),prop:"categoryinfo"});
+    const finns=new Set(Object.values(d.query.pages).filter(p=>p.categoryinfo&&p.categoryinfo.size>2).map(p=>p.title.slice(9)));
+    const pl=plats.filter(x=>finns.has(x));
+    if(!finns.size&&!nytt){   // "medellin" → "Medellín"
+      const p=Object.values((await wp({titles:T,redirects:1})).query.pages)[0], n=(p.title||"").toLowerCase();
+      if(p.pageid&&n!==ord&&n.normalize("NFD").replace(/[\u0300-\u036f]/g,"")===ord) return wikiKat(n,media,true);
+    }
+    return {plats:pl.length>0,kat:pl.length?pl:amne.filter(x=>finns.has(x))};
+  })().catch(()=>{ WKAT.delete(key); return {plats:false,kat:[]}; }));
+  return WKAT.get(key);
+}
+const WFILM=new Map();
+function wikiFilmer(kat,media){   // filmerna i kategorierna och deras underkategorier
+  const key=media+":"+kat.join("|");
+  if(!WFILM.has(key)) WFILM.set(key,(async()=>{
+    const sidor=new Map(), under=[];
+    const las=async c=>{ let k={};
+      for(let i=0;i<3;i++){
+        const d=await wp({generator:"categorymembers",gcmtitle:"Category:"+c,gcmtype:"page",gcmnamespace:0,gcmlimit:500,prop:"pageprops|info",ppprop:"wikibase_item",...k});
+        Object.values(d.query?.pages||{}).forEach(p=>{ const q=p.pageprops?.wikibase_item; if(q) sidor.set(q,p.length||0); });
+        if(!d.continue) break; k=d.continue;
+      } };
+    for(const c of kat){ const d=await wp({list:"categorymembers",cmtitle:"Category:"+c,cmtype:"subcat",cmlimit:100});
+      under.push(...d.query.categorymembers.map(x=>x.title.slice(9)).filter(x=>!/ by |short|episodes|templates|lists/i.test(x)).slice(0,15)); }
+    const ko=[...new Set([...kat,...under])];
+    await Promise.all([0,1,2].map(async()=>{ while(ko.length) await las(ko.shift()).catch(()=>{}); }));
+    // de mest omskrivna först; taket håller första sidan snabb
+    const ids=[...sidor].sort((a,b)=>b[1]-a[1]).slice(0,sidor.size>220?110:220).map(x=>x[0]);
+    return (await Promise.all(ids.map(q=>tmdb("/find/"+q,{external_source:"wikidata_id",language:"en-US"})
+      .then(d=>(media==="tv"?d.tv_results:d.movie_results)?.[0]).catch(()=>null)))).filter(Boolean).map(m=>({...m,_wiki:true}));
+  })().catch(()=>{ WFILM.delete(key); return []; }));
+  return WFILM.get(key);
+}
 async function personMatch(term){
   const t=term.trim().toLowerCase();
   const name=PERSON_ALIAS[t]||term;
@@ -620,6 +674,12 @@ async function resolveQuery(term){
               extra:t.slice(1),genrer:genrer.map(w=>GENRE_ORD[w]),reserv:reserv?reserv.ids:[],kombo:true};
     }
   }
+  const platsF=async o=>{   // land eller stad: en enda etikett om platsen räcker
+    const f=await keywordIds(o), rx=ordRx([o]);
+    return {kind:"keywords_or",ids:f.ids,ord:f.ids.length?f.ord:o,wiki:o,tema:f.tema?{...f.tema,typ:"B"}:{typ:"B",ids:new Set(),stark:new Set(),kand:false,rx}};
+  };
+  const ren=LAND[sokNorm(term)]||sokNorm(term);
+  if((await wikiKat(ren,"movie")).plats) return platsF(ren);
   const pid=await personMatch(term);
   if(pid) return {kind:"person",person:pid};
   const words=term.toLowerCase().split(/\s+/).filter(w=>!STOPWORDS.has(w)&&w.length>1);
@@ -633,7 +693,10 @@ async function resolveQuery(term){
     if(andIds.length>=2) return {kind:"keywords_and",ids:andIds};
   }
   const f=await keywordIds(term);
-  if(f.ids.length) return {kind:"keywords_or",...f};
+  if(f.ids.length){
+    if(!f.tema.kand){ if((await wikiKat(f.ord,"movie")).plats) return platsF(f.ord); f.wiki=f.ord; }
+    return {kind:"keywords_or",...f};
+  }
   return {kind:"title"};
 }
 
@@ -776,10 +839,12 @@ async function searchMovies(query,page,ymin,ymax,media,genres){
         {query:plan.kombo?query:plan.ord||query,include_adult:"false",language:"en-US",page:pg}).catch(()=>({}))))).flatMap(d=>d.results||[])
         .filter(m=>(m.vote_count||0)>=golv&&(m.vote_average||0)>=minR-1)
         .filter(m=>plan.kombo?exakt(m):!plan.tema||ordRx([plan.ord]).test(m.title||m.name||""));   // "con" ska inte ge "The Conjuring"
+      if(plan.wiki){ const w=await wikiKat(plan.wiki,media);
+        if(w.kat.length) t.unshift(...(await wikiFilmer(w.kat,media)).filter(m=>(m.vote_count||0)>=golv&&(m.vote_average||0)>=minR-1)); }
       const krav=[];
       if(plan.tema&&plan.tema.typ==="M"&&TYDLIG.checked) krav.push(m=>tydlig(m,media,plan.tema,plan.ord));
       for(const e of plan.extra||[]) krav.push(m=>tydlig(m,media,e.tema,e.ord,e.tema.typ==="M"&&TYDLIG.checked?2:1));
-      const prov=krav.length?async m=>exakt(m)||(await Promise.all(krav.map(k=>k(m)))).every(Boolean):null;
+      const prov=krav.length?async m=>m._wiki||exakt(m)||(await Promise.all(krav.map(k=>k(m)))).every(Boolean):null;
       return mkStream(tag(t,media),hamta,m=>inomAr(m,ymin,ymax)&&genreKeep(m,blacklist)&&(!WEST.checked||WEST_LANGS.has(m.original_language)),prov);
     });
     const d=await st.sida(page); raw=tag(d.raw,media); total_pages=d.total_pages; antal=d.antal; bort=TYDLIG.checked?st.bort:0;
